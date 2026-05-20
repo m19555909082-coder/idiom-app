@@ -81,6 +81,13 @@ body {
   position: relative;
 }
 
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
 /* ---- Tab Bar ---- */
 .tab-bar {
   display: flex;
@@ -115,6 +122,7 @@ body {
 /* ---- Main Content ---- */
 main {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
@@ -931,13 +939,220 @@ function completeReview(id, rating) {
   saveProgress();
 }
 
-// ---- Quiz Generation ----
-function generateQuiz(count) {
-  // Pick idioms from studied ones
-  var studiedIds = Object.keys(progress.mastery);
-  if (studiedIds.length < 4) return []; // need at least 4
+// ---- Quiz Generation (行测风格) ----
 
-  // Shuffle and pick
+// Sentence templates for fill-in-the-blank questions
+var QUIZ_TMPL = [
+  {k:'创新|独特|新颖|创造|开创|前所未有|与众不同|匠心|别具', t:[
+    '他的设计理念______，赢得了评委们的一致好评。',
+    '这个解决方案______，让所有人耳目一新。',
+    '这种______的做法，在业内引起了广泛关注。']},
+  {k:'坚持|不懈|毅力|恒心|持久|有始有终|始终如一|锲而不舍', t:[
+    '在漫长的科研道路上，他______，终于取得了突破性成果。',
+    '无论遇到多大困难，她都______，从未想过放弃。',
+    '正是因为______，他才在最艰难的时刻挺了过来。']},
+  {k:'变化|改变|转变|日新月异|翻天覆地|焕然一新|今非昔比|面貌', t:[
+    '短短几年间，这座城市______，面貌焕然一新。',
+    '改革开放以来，中国社会______，取得了举世瞩目的成就。',
+    '经过彻底整治，这片区域______，居民的生活质量大大提高。']},
+  {k:'才能|能力|才华|出众|卓越|非凡|过人|超群|造诣', t:[
+    '他在音乐方面______，小小年纪就能演奏复杂的曲目。',
+    '这位年轻科学家的研究能力______，引起了国际学术界的关注。',
+    '她处理复杂问题的能力______，被大家推举为项目负责人。']},
+  {k:'品德|修养|高尚|正直|清廉|无私|高风亮节|两袖清风', t:[
+    '老先生一生______，深受乡邻敬重。',
+    '当官就应该______，才能赢得百姓的信任。',
+    '他______的品格，成为后辈学习的楷模。']},
+  {k:'谨慎|小心|周密|细致|全面|周到|细致入微|深思熟虑|三思', t:[
+    '处理这种涉及多方利益的问题，需要______，不能有丝毫疏忽。',
+    '警方______地排查了所有线索，最终锁定了嫌疑人。',
+    '财务工作必须______，一个小数点的错误都可能造成巨大损失。']},
+  {k:'团结|合作|同心|协力|齐心|众志成城|同舟共济|齐心协力', t:[
+    '团队只有______，才能攻克这个技术难关。',
+    '面对灾难，全国人民______，共同渡过难关。',
+    '这个项目的成功，离不开各部门______的通力配合。']},
+  {k:'言论|表达|说话|言辞|能言|口才|滔滔|能说会道|侃侃而谈', t:[
+    '他在辩论赛上______，令对手无从反驳。',
+    '面对记者的追问，发言人______，巧妙化解了尴尬。',
+    '她的演讲______，在场观众无不为之动容。']},
+  {k:'气势|规模|盛大|宏伟|壮观|气吞山河|波澜壮阔|浩浩荡荡', t:[
+    '阅兵仪式上，三军将士______，令人热血沸腾。',
+    '这部史诗电影场面______，给观众带来了强烈的视觉冲击。',
+    '黄河之水______，奔腾不息地流向大海。']},
+  {k:'快速|迅速|敏捷|飞快|瞬间|转眼|刹那|风驰电掣|雷厉风行', t:[
+    '消防队员______地冲进火场，救出了被困的居民。',
+    '消息______传遍了整个城市，引起广泛讨论。',
+    '他的反应______，在关键时刻挽救了局面。']},
+  {k:'学习|知识|学问|勤奋|刻苦|钻研|博览|手不释卷|废寝忘食', t:[
+    '做学问需要______，不能浅尝辄止。',
+    '他______，广泛涉猎各类书籍，终于成为一代大家。',
+    '学习任何技能都要______，三天打鱼两天晒网是不会有收获的。']},
+  {k:'因果|关联|逻辑|联系|前因后果|来龙去脉|相辅相成', t:[
+    '这两件事______，不可混为一谈。',
+    '看问题要______，不能只关注表面现象。',
+    '调查组经过深入分析，终于理清了事件的______。']},
+  {k:'智慧|机智|明智|远见|高瞻远瞩|深谋远虑|神机妙算', t:[
+    '这项决策______，为公司未来十年的发展奠定了基础。',
+    '他______地预见到市场的走向，提前进行了战略布局。',
+    '面对危机，领导人______，带领团队化险为夷。']},
+  {k:'困难|艰难|不易|艰辛|艰苦|荆棘|步履维艰|举步维艰|寸步难行', t:[
+    '创业初期______，但他们凭借着坚定的信念坚持了下来。',
+    '山区孩子们的上学路______，需要翻越好几座大山。',
+    '这项任务______，需要团队付出超常的努力。']},
+  {k:'成功|成就|成果|收获|功成名就|马到成功|一举成名|脱颖而出', t:[
+    '经过多年努力，他的研究终于______，获得了国家科技进步奖。',
+    '这次谈判______，双方达成了互利共赢的协议。',
+    '他的小说一出版就______，销量突破百万册。']},
+  {k:'谦虚|虚心|谦逊|不骄不躁|戒骄戒躁|虚怀若谷', t:[
+    '尽管已获得多项大奖，他依然______，从不张扬。',
+    '______使人进步，骄傲使人落后，这是亘古不变的道理。',
+    '取得成绩后，他______，继续埋头苦干。']},
+  {k:'真诚|诚实|坦率|坦白|真心实意|开诚布公|推心置腹|肝胆相照', t:[
+    '朋友之间应该______，有问题当面说清楚。',
+    '他______地向大家说明了情况，得到了所有人的理解。',
+    '谈判双方______地交换了意见，气氛十分融洽。']},
+  {k:'勇敢|勇猛|无畏|英勇|奋不顾身|舍生忘死|视死如归|临危不惧', t:[
+    '面对歹徒，他______地冲了上去，保护了周围群众的安全。',
+    '消防员______地闯入火海，将被困儿童救了出来。',
+    '革命先烈们______，用生命换来了今天的和平。']},
+  {k:'目光|眼界|视野|见识|见多识广|博闻强识|开阔|长远', t:[
+    '做决策要______，不能只看眼前利益。',
+    '这次出国交流让他______，对行业发展有了全新的认识。',
+    '作为领导者，必须具备______的战略眼光。']},
+  {k:'陈旧|落后|保守|守旧|故步自封|墨守成规|一成不变|抱残守缺', t:[
+    '在日新月异的互联网时代，企业如果______，很快就会被淘汰。',
+    '我们不能______，要勇于尝试新的方法。',
+    '这家公司______的经营理念，导致其逐渐失去了市场竞争力。']},
+  {k:'失望|绝望|灰心|气馁|垂头丧气|心灰意冷|万念俱灰', t:[
+    '失败之后，他没有______，而是总结经验重新出发。',
+    '面对一次次挫折，她始终不曾______，终于等到了机会。',
+    '就算所有人都放弃了，你也不能______。']},
+  {k:'名声|声誉|名气|威望|赫赫有名|家喻户晓|闻名遐迩|大名鼎鼎', t:[
+    '这位老中医______，每天都有上百人慕名而来。',
+    '他的事迹______，成为全国学习的榜样。',
+    '这家老字号______，产品远销海内外。']},
+  {k:'数量|众多|不计其数|数不胜数|不可胜数|车载斗量|汗牛充栋', t:[
+    '博物馆的藏品______，令人叹为观止。',
+    '每年报考公务员的人数______，竞争异常激烈。',
+    '他的藏书______，整整堆满了三个房间。']},
+  {k:'珍惜|爱惜|宝贵|珍贵|来之不易|千载难逢|稍纵即逝', t:[
+    '这个机会______，你一定要好好把握。',
+    '水资源______，我们应该节约每一滴水。',
+    '时间______，年轻人更应该珍惜大好时光。']},
+  {k:'基础|根基|根本|基础牢固|根深蒂固|牢不可破|坚如磐石', t:[
+    '学习任何学科都要______，打好基础才能事半功倍。',
+    '他的信念______，无论外界如何诱惑都不为所动。',
+    '这个制度______，保证了国家的长治久安。']}
+];
+
+function extractKws(meaning) {
+  var ws = meaning.replace(/[。，；、：！？（）《》""''…—\s]/g, '|').split('|');
+  return ws.filter(function(w) {
+    return w.length >= 2 && w.length <= 4 &&
+      !/^(另外|指|比喻|形容|表示|原意|新的|不同的|没有|不能|不是|一个|一种|这个|那个|所以|因为|但是|而且|可以|应该|用于|多用于|解释|泛指|现多|现用来|现多用来)$/.test(w);
+  });
+}
+
+function generateQuizSentence(idiom) {
+  // Use idiom's own example if it's a real sentence
+  if (idiom.example && idiom.example.length > 10) {
+    var ex = idiom.example;
+    if (ex.indexOf('《') === -1 || (ex.indexOf('。') > 0 && ex.indexOf('。') < ex.length - 3)) {
+      var s = ex.replace(idiom.word, '______');
+      if (s !== ex && s.indexOf('______') !== -1) return s;
+    }
+  }
+  // Match templates by meaning keywords
+  var meaning = idiom.meaning;
+  for (var i = 0; i < QUIZ_TMPL.length; i++) {
+    var keys = QUIZ_TMPL[i].k.split('|');
+    for (var j = 0; j < keys.length; j++) {
+      if (meaning.indexOf(keys[j]) !== -1) {
+        var tmpls = QUIZ_TMPL[i].t;
+        return tmpls[Math.floor(Math.random() * tmpls.length)];
+      }
+    }
+  }
+  // Fallback: generic sentence
+  var clean = meaning.replace(/^.+(指|比喻|形容)/, '').replace(/[。；]$/, '').replace(/^[，,]/, '');
+  if (clean.length > 25) clean = clean.substring(0, 25) + '…';
+  return '______，' + clean + '。';
+}
+
+function pickSharedChar(correct, n, used) {
+  var result = [];
+  var chars = correct.word.split('');
+  chars.sort(function() { return Math.random() - 0.5; });
+  for (var i = 0; i < chars.length && result.length < n; i++) {
+    var ids = (_QI.c[chars[i]] || []).filter(function(id) { return !used[id]; });
+    for (var j = 0; j < ids.length && result.length < n; j++) {
+      var idiom = IDIOMS.find(function(d) { return d.id === ids[j]; });
+      if (idiom) { result.push(idiom); used[idiom.id] = true; }
+    }
+  }
+  return result;
+}
+
+function pickSemantic(correct, n, used) {
+  var result = [];
+  var kws = extractKws(correct.meaning);
+  var candidates = [];
+  IDIOMS.forEach(function(idiom) {
+    if (used[idiom.id]) return;
+    if (idiom.word === correct.word) return;
+    var score = 0;
+    var ikws = extractKws(idiom.meaning);
+    kws.forEach(function(kw) { if (ikws.indexOf(kw) !== -1) score++; });
+    if (score > 0) candidates.push({ idiom: idiom, score: score });
+  });
+  candidates.sort(function(a, b) { return b.score - a.score; });
+  for (var i = 0; i < candidates.length && result.length < n; i++) {
+    result.push(candidates[i].idiom);
+    used[candidates[i].idiom.id] = true;
+  }
+  return result;
+}
+
+function randomIdiom(used) {
+  var pool = [];
+  IDIOMS.forEach(function(d) { if (!used[d.id]) pool.push(d); });
+  if (pool.length === 0) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function generateDistractors(correct, count, difficulty) {
+  var used = {}; used[correct.id] = true;
+  var result = [];
+
+  if (difficulty === 'basic') {
+    result = pickSharedChar(correct, 2, used);
+    while (result.length < count) {
+      var r = randomIdiom(used); if (!r) break;
+      result.push(r); used[r.id] = true;
+    }
+  } else if (difficulty === 'exam') {
+    result = pickSemantic(correct, 3, used);
+    if (result.length < count) result = result.concat(pickSharedChar(correct, count - result.length, used));
+    while (result.length < count) {
+      var r = randomIdiom(used); if (!r) break;
+      result.push(r); used[r.id] = true;
+    }
+  } else { // advanced (default)
+    result = pickSemantic(correct, 2, used);
+    if (result.length < count) result = result.concat(pickSharedChar(correct, count - result.length, used));
+    while (result.length < count) {
+      var r = randomIdiom(used); if (!r) break;
+      result.push(r); used[r.id] = true;
+    }
+  }
+  return result.slice(0, count);
+}
+
+function generateQuiz(count, difficulty) {
+  difficulty = difficulty || 'advanced';
+  var studiedIds = Object.keys(progress.mastery);
+  if (studiedIds.length < 4) return [];
+
   var shuffled = studiedIds.slice().sort(function() { return Math.random() - 0.5; });
   var pickedIds = shuffled.slice(0, Math.min(count, shuffled.length));
   var questions = [];
@@ -946,34 +1161,20 @@ function generateQuiz(count) {
     var correct = IDIOMS.find(function(i) { return i.id === parseInt(qId); });
     if (!correct) return;
 
-    // Pick 3 wrong options (different idioms)
-    var others = IDIOMS.filter(function(i) {
-      return i.id !== correct.id && i.word.length === correct.word.length;
-    });
-    var wrongs = others.sort(function() { return Math.random() - 0.5; }).slice(0, 3);
-    if (wrongs.length < 3) {
-      // Fill with random idioms if needed
-      var more = IDIOMS.filter(function(i) { return i.id !== correct.id; })
-        .sort(function() { return Math.random() - 0.5; }).slice(0, 3 - wrongs.length);
-      wrongs = wrongs.concat(more);
-    }
+    var distractors = generateDistractors(correct, 3, difficulty);
+    if (distractors.length < 3) return;
 
-    var options = [correct.word].concat(wrongs.map(function(w) { return w.word; }))
+    var options = [correct.word].concat(distractors.map(function(d) { return d.word; }))
       .sort(function() { return Math.random() - 0.5; });
 
-    // Use example sentence if available, otherwise use meaning-based sentence
-    var sentence = correct.example || '';
-    // If example is a literary citation (contains book name markers), try to use it
-    if (!sentence || sentence.indexOf('《') === 0 || sentence.length < 10) {
-      sentence = correct.meaning ? '「' + correct.meaning + '」——用这个成语造句：______' : '';
-    }
+    var sentence = generateQuizSentence(correct);
 
     questions.push({
       idiomId: correct.id,
       correctWord: correct.word,
       sentence: sentence,
       options: options,
-      pinyin: correct.pinyin
+      meaning: correct.meaning
     });
   });
 
@@ -1260,8 +1461,17 @@ function answerReview(rating) {
 }
 
 // ---- Quiz ----
+function getQuizDifficulty() {
+  return progress.quizDifficulty || 'advanced';
+}
+
+function setQuizDifficulty(d) {
+  progress.quizDifficulty = d;
+  saveProgress();
+}
+
 function startQuiz() {
-  var questions = generateQuiz(10);
+  var questions = generateQuiz(10, getQuizDifficulty());
   if (questions.length === 0) { alert('至少需要学过4个成语才能检测~'); return; }
   quizState = { questions: questions, current: 0, correct: 0, answered: false };
   dailyMode = 'quiz';
@@ -1279,12 +1489,23 @@ function renderQuizMode() {
   var cur = quizState.current + 1;
   var total = quizState.questions.length;
   var answered = quizState.answered;
+  var diff = getQuizDifficulty();
+  var diffs = ['basic','advanced','exam'];
+  var diffNames = {basic:'基础',advanced:'进阶',exam:'真题'};
 
   var html = '<div class="quiz-container">';
   html += '<div class="quiz-progress">';
   html += '<span>🎯 检测 ' + cur + '/' + total + '</span>';
+  html += '<span style="font-size:11px;color:var(--accent);margin-left:8px">' + diffNames[diff] + '</span>';
   html += '<span style="margin-left:auto;font-size:12px;color:var(--text2)">正确: ' + quizState.correct + '</span>';
-  html += '<span style="font-size:12px;color:var(--text3);cursor:pointer;margin-left:12px" onclick="dailyMode=\'main\';renderDailyView()">✕ 退出</span>';
+  html += '<span style="font-size:12px;color:var(--text3);cursor:pointer;margin-left:12px" onclick="dailyMode=\'main\';renderDailyView()">✕</span>';
+  html += '</div>';
+
+  // Difficulty switch
+  html += '<div style="display:flex;gap:6px;margin-bottom:12px">';
+  diffs.forEach(function(d) {
+    html += '<button onclick="setQuizDifficulty(\'' + d + '\');startQuiz()" style="flex:1;padding:5px 0;border-radius:14px;border:1px solid ' + (d === diff ? 'var(--accent)' : 'var(--border)') + ';background:' + (d === diff ? 'var(--accent-light)' : 'var(--surface)') + ';color:' + (d === diff ? 'var(--accent)' : 'var(--text3)') + ';font-size:11px;cursor:pointer;font-family:var(--font-sans)">' + diffNames[d] + '</button>';
+  });
   html += '</div>';
 
   html += '<div class="quiz-sentence-card">' + formatQuizSentence(q, answered) + '</div>';
@@ -1302,7 +1523,12 @@ function renderQuizMode() {
   html += '</div>';
 
   if (answered) {
-    html += '<div style="text-align:center;margin-top:16px">';
+    var isCorrect = quizState._selected === q.correctWord;
+    html += '<div style="text-align:center;margin-top:12px;padding:12px;background:' + (isCorrect ? 'var(--green-light)' : 'var(--accent-light)') + ';border-radius:8px">';
+    html += '<div style="font-size:13px;color:' + (isCorrect ? 'var(--green)' : 'var(--accent)') + ';font-weight:600">' + (isCorrect ? '✅ 回答正确！' : '❌ 回答错误') + '</div>';
+    html += '<div style="font-size:13px;color:var(--text2);margin-top:4px;line-height:1.6">' + q.meaning + '</div>';
+    html += '</div>';
+    html += '<div style="text-align:center;margin-top:12px">';
     html += '<button class="toast-btn" onclick="nextQuiz()">下一题 ▶</button>';
     html += '</div>';
   }
@@ -1313,12 +1539,11 @@ function renderQuizMode() {
 
 function formatQuizSentence(q, revealed) {
   var sentence = q.sentence;
-  var word = q.correctWord;
-  if (!sentence || sentence.length < 10 || sentence.indexOf('______') === -1) {
-    sentence = '请选出与以下释义对应的成语：______（' + (IDIOMS.find(function(i){return i.word===word;}) || {}).meaning + '）';
+  if (!sentence || sentence.indexOf('______') === -1) {
+    sentence = '请选出与以下释义对应的成语：______';
   }
   if (revealed) {
-    return sentence.replace('______', '<span class="quiz-blank revealed">' + word + '</span>');
+    return sentence.replace('______', '<span class="quiz-blank revealed">' + q.correctWord + '</span>');
   }
   return sentence.replace('______', '<span class="quiz-blank">______</span>');
 }
@@ -1348,22 +1573,33 @@ function renderQuizResult() {
   var total = quizState.questions.length;
   var correct = quizState.correct;
   var pct = Math.round(correct / total * 100);
+  var diff = getQuizDifficulty();
+  var diffNames = {basic:'基础',advanced:'进阶',exam:'真题'};
   var main = document.getElementById('main-content');
 
   var html = '<div class="quiz-container"><div class="quiz-result">';
-  html += '<div style="font-size:14px;color:var(--text2);margin-bottom:8px">检测完成！</div>';
+  html += '<div style="font-size:14px;color:var(--text2);margin-bottom:4px">检测完成 · ' + diffNames[diff] + '难度</div>';
   html += '<div class="quiz-score">' + correct + '/' + total + '</div>';
   html += '<div style="font-size:16px;color:var(--text2);margin:8px 0">正确率 ' + pct + '%</div>';
   if (pct >= 80) html += '<div style="font-size:14px;color:var(--green)">👏 掌握得不错！</div>';
   else if (pct >= 60) html += '<div style="font-size:14px;color:var(--amber)">💪 再加把劲！</div>';
   else html += '<div style="font-size:14px;color:var(--accent)">📚 多复习几遍哦~</div>';
-  html += '<button class="toast-btn" style="margin-top:16px" onclick="dailyMode=\'main\';quizState=null;renderDailyView()">返回</button>';
-  html += '<button class="toast-btn" style="margin-top:8px;background:var(--blue)" onclick="startQuiz()">再来一轮</button>';
+
+  // Difficulty switch
+  var diffs = ['basic','advanced','exam'];
+  html += '<div style="display:flex;gap:6px;margin:16px 0;padding:0 20px">';
+  diffs.forEach(function(d) {
+    html += '<button onclick="setQuizDifficulty(\'' + d + '\');quizState=null;startQuiz()" style="flex:1;padding:6px 0;border-radius:14px;border:1px solid ' + (d === diff ? 'var(--accent)' : 'var(--border)') + ';background:' + (d === diff ? 'var(--accent-light)' : 'var(--surface)') + ';color:' + (d === diff ? 'var(--accent)' : 'var(--text3)') + ';font-size:12px;cursor:pointer;font-family:var(--font-sans)">' + diffNames[d] + '</button>';
+  });
+  html += '</div>';
+
+  html += '<button class="toast-btn" style="margin-top:8px" onclick="startQuiz()">再来一轮</button>';
+  html += '<button class="toast-btn" style="margin-top:8px;background:var(--text3)" onclick="dailyMode=\'main\';quizState=null;renderDailyView()">返回</button>';
   html += '</div></div>';
 
   main.innerHTML = html;
   quizState = null;
-  dailyMode = 'quiz'; // keep in quiz mode until user goes back
+  dailyMode = 'quiz';
 }
 
 // ---- Render: Browse View ----
@@ -1377,21 +1613,13 @@ function renderBrowseView() {
   if (browseMode === 'bookmarks') {
     filtered = IDIOMS.filter(function(i) { return progress.bookmarks.indexOf(i.id) !== -1; });
   }
-  if (browseFilter) {
-    var kw = browseFilter.toLowerCase();
-    filtered = filtered.filter(function(i) {
-      return i.word.indexOf(kw) !== -1 || i.pinyin.toLowerCase().indexOf(kw) !== -1;
-    });
-  }
 
   html += '<div class="idiom-list">';
-  if (filtered.length === 0) {
-    html += '<div class="empty-state"><div class="empty-icon">📭</div><div class="empty-text">没有找到匹配的成语</div></div>';
-  }
+  html += '<div class="empty-state" id="browse-empty" style="display:none"><div class="empty-icon">📭</div><div class="empty-text">没有找到匹配的成语</div></div>';
   filtered.forEach(function(idiom) {
     var level = getMasteryLevel(idiom.id);
     var bm = isBookmarked(idiom.id);
-    html += '<div class="idiom-item" onclick="viewIdiomFromBrowse(' + idiom.id + ')">';
+    html += '<div class="idiom-item" data-word="' + escapeHtml(idiom.word) + '" data-pinyin="' + escapeHtml(idiom.pinyin) + '" onclick="viewIdiomFromBrowse(' + idiom.id + ')">';
     html += '<div><div class="item-word">' + idiom.word + '</div><div class="item-pinyin">' + idiom.pinyin + '</div></div>';
     html += '<div style="display:flex;gap:4px">';
     if (bm) html += '<span class="item-badge badge-bookmark">⭐</span>';
@@ -1402,11 +1630,37 @@ function renderBrowseView() {
   html += '</div></div>';
 
   main.innerHTML = html;
+
+  // Apply current filter in-place (all items are always in DOM)
+  if (browseFilter) {
+    onSearch(browseFilter);
+  } else if (filtered.length === 0) {
+    // Show empty state when no items at all (e.g. empty bookmarks)
+    var emptyEl = document.getElementById('browse-empty');
+    if (emptyEl) emptyEl.style.display = '';
+  }
 }
 
 function onSearch(val) {
   browseFilter = val;
-  renderBrowseView();
+  var kw = val.toLowerCase();
+  var items = document.querySelectorAll('.idiom-item');
+  var visibleCount = 0;
+  items.forEach(function(item) {
+    var word = (item.dataset.word || '').toLowerCase();
+    var pinyin = (item.dataset.pinyin || '').toLowerCase();
+    if (word.indexOf(kw) !== -1 || pinyin.indexOf(kw) !== -1) {
+      item.style.display = '';
+      visibleCount++;
+    } else {
+      item.style.display = 'none';
+    }
+  });
+  // Show/hide empty state
+  var emptyEl = document.getElementById('browse-empty');
+  if (emptyEl) {
+    emptyEl.style.display = visibleCount === 0 ? '' : 'none';
+  }
 }
 
 function viewIdiomFromBrowse(id) {
@@ -1415,7 +1669,14 @@ function viewIdiomFromBrowse(id) {
   progress.daily.cursor = 0;
   progress.daily.date = getToday();
   saveProgress();
-  switchTab('daily');
+  currentTab = 'daily';
+  document.querySelectorAll('.tab-item').forEach(function(el) {
+    el.classList.toggle('active', el.dataset.tab === 'daily');
+  });
+  browseMode = null;
+  browseFilter = '';
+  dailyMode = 'learning';
+  renderDailyView();
 }
 
 // ---- Render: Me View ----

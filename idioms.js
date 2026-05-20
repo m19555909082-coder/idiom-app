@@ -13315,3 +13315,23 @@ const IDIOMS = [
     frequency: "high"
   }
 ];
+
+// ---- quiz indices (pre-computed) ----
+var _QI = (function() {
+  var ci = {}, ki = {};
+  IDIOMS.forEach(function(d) {
+    for (var i = 0; i < d.word.length; i++) {
+      var c = d.word[i];
+      if (!ci[c]) ci[c] = [];
+      if (ci[c].indexOf(d.id) === -1) ci[c].push(d.id);
+    }
+    var ws = d.meaning.replace(/[。，；、：！？（）《》""''…—\s]/g, '|').split('|');
+    ws.forEach(function(w) {
+      if (w.length < 2 || w.length > 4) return;
+      if (/^(另外|指|比喻|形容|表示|原意|新的|不同的|没有|不能|不是|一个|一种|这个|那个|所以|因为|但是|而且|可以|应该|用于|多用于)$/.test(w)) return;
+      if (!ki[w]) ki[w] = [];
+      if (ki[w].indexOf(d.id) === -1) ki[w].push(d.id);
+    });
+  });
+  return { c: ci, k: ki };
+})();

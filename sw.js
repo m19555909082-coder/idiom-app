@@ -1,4 +1,4 @@
-var CACHE_NAME = 'idiom-app-v1';
+var CACHE_NAME = 'idiom-app-v3';
 var ASSETS = [
   '/',
   'index.html',
